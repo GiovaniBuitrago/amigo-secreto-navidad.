@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Amigo secreto | Ruleta navideña</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+:root{--red:#b52235;--green:#146b4a;--gold:#e8bd65;--cream:#fffaf0;--ink:#24302a}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:radial-gradient(circle at 15% 10%,#fff5d8,transparent 35%),linear-gradient(135deg,#0d503b,#123d32 60%,#7d1728);padding:24px}
+.wrap{max-width:980px;margin:auto}.top{text-align:center;color:#fff;margin:12px 0 25px}.top .emoji{font-size:36px}.top h1{font-family:Georgia,serif;font-size:clamp(30px,5vw,48px);margin:5px 0}.top p{margin:0;color:#f8e9ca}
+.panel{background:var(--cream);border:1px solid #f1dfb8;border-radius:24px;padding:clamp(18px,4vw,34px);box-shadow:0 18px 55px #071e1780;margin:0 auto 20px;max-width:760px}
+h2{font-family:Georgia,serif;color:var(--green);margin:0 0 15px;font-size:27px}.muted{color:#69736c;font-size:14px;line-height:1.5}
+label{font-weight:700;display:block;margin:14px 0 7px}input,textarea{width:100%;padding:13px 14px;border:1px solid #d8d2c4;border-radius:12px;font:inherit;background:#fff}textarea{min-height:170px;resize:vertical}
+button{border:0;border-radius:999px;padding:13px 22px;background:var(--red);color:white;font-weight:800;font-size:15px;cursor:pointer;transition:.2s;box-shadow:0 5px 0 #7f1725}button:hover{transform:translateY(-2px);filter:brightness(1.07)}button:disabled{opacity:.55;cursor:not-allowed;transform:none}.green{background:var(--green);box-shadow:0 5px 0 #0b4932}.gold{background:#bd8a2f;box-shadow:0 5px 0 #89601d}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row button{flex:1}
+.hidden{display:none!important}.pill{display:inline-block;background:#e8f2e9;color:#176044;padding:6px 11px;border-radius:99px;font-size:12px;font-weight:800}.share{background:#f1eadb;border-radius:12px;padding:12px;word-break:break-all;font-size:14px;margin:12px 0}
+.wheel-area{display:grid;place-items:center;margin:20px auto 10px}.wheel-shell{position:relative;width:min(78vw,390px);aspect-ratio:1;border-radius:50%;padding:13px;background:conic-gradient(#e9bd64,#fff0bd,#b52235,#e9bd64,#146b4a,#e9bd64);box-shadow:0 12px 28px #1a302655}
+.wheel{width:100%;height:100%;border-radius:50%;border:5px solid #fff8e9;background:repeating-conic-gradient(from 0deg,#b52235 0deg 30deg,#146b4a 30deg 60deg,#e1ad4e 60deg 90deg);display:grid;place-items:center;transition:transform 5s cubic-bezier(.12,.75,.12,1);position:relative;overflow:hidden}
+.wheel:before{content:"";position:absolute;inset:15%;border-radius:50%;border:2px dashed #fff9;box-shadow:0 0 0 10px #ffffff18}
+.wheel-center{z-index:1;width:34%;aspect-ratio:1;border-radius:50%;background:#fff7e8;border:5px solid var(--gold);display:grid;place-items:center;color:var(--red);font-size:35px;box-shadow:0 3px 12px #0004}
+.pointer{position:absolute;z-index:3;top:-2px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-top:36px solid #fff5d8;filter:drop-shadow(0 3px 2px #0006)}
+.status{text-align:center;margin:15px 0}.status strong{color:var(--green)}.result{font-family:Georgia,serif;font-size:clamp(26px,5vw,38px);color:var(--red);text-align:center;margin:12px 0}.resultbox{background:#fff2d6;border:1px dashed #d2a44c;padding:18px;border-radius:18px;text-align:center;margin-top:18px}
+.progress{height:10px;background:#e9e3d6;border-radius:20px;overflow:hidden;margin:12px 0}.progress span{display:block;height:100%;background:linear-gradient(90deg,#146b4a,#e8bd65);width:0;transition:.3s}
+.list{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.namechip{background:#e8f1e9;color:#18563e;padding:7px 11px;border-radius:99px;font-size:13px}.namechip.done{background:#f6e2e2;color:#9e2635;text-decoration:line-through}
+.notice{padding:12px 14px;border-radius:12px;background:#f8e9e5;color:#8e2631;margin:12px 0}.success{background:#e7f2e9;color:#176044}
+footer{text-align:center;color:#f6e9ce;font-size:12px;margin:22px}
+@media(max-width:560px){body{padding:13px}.panel{border-radius:18px}.row{flex-direction:column}.row button{width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<section class="panel" id="adminSetup">
+<h2>🎅 Crear el sorteo</h2>
+<p class="muted">Como administrador, escribe el nombre del grupo y pega un participante por línea. Los nombres deben ser únicos.</p>
+<label for="title">Nombre del sorteo</label><input id="title" value="Amigo secreto navideño">
+<label for="names">Participantes</label><textarea id="names" placeholder="María&#10;Juan&#10;Laura&#10;Carlos"></textarea>
+<p class="muted">Mínimo 3 participantes. El sistema preparará asignaciones únicas y evitará que alguien se saque a sí mismo.</p>
+<button class="green" id="createBtn">Crear mi ruleta ✨</button><div id="createError" class="notice hidden"></div>
+</section>
+
+<section class="panel hidden" id="adminPanel">
+<h2>🎄 Tu sorteo está listo</h2><p class="muted">Comparte el enlace con el grupo de WhatsApp. Cada persona debe entrar, elegir su propio nombre y girar una sola vez.</p>
+<div class="share" id="shareUrl"></div>
+<div class="row"><button class="green" id="copyBtn">Copiar enlace para WhatsApp</button><button class="gold" id="refreshAdmin">Actualizar estado</button></div>
+<div class="status" id="adminStatus"></div><div class="progress"><span id="progressBar"></span></div>
+<div id="adminNames" class="list"></div>
+<p class="muted">Por privacidad, el administrador solo ve quién ya participó; no ve a quién le tocó a cada persona.</p>
+<button class="gold" id="resetBtn">Reiniciar sorteo</button>
+</section>
+
+<section class="panel hidden" id="playerPanel">
+<h2 id="roomTitle">¡Llegaste al sorteo!</h2>
+<p class="muted"style="color: #146b4a;">Selecciona tu nombre. Y gira la ruleta, conocerás en privado a quién debes regalarle.</p>
+<label for="playerName" style="color: #146b4a;">¿Quién eres?</label>
+
+<select id="playerName" style="
+width: 100%;
+padding: 14px;
+border: 2px solid #e8bd65;
+border-radius: 12px;
+font-size: 16px;
+color: #146b4a;
+background: #ffffff;
+cursor: pointer;
+">
+    <option value="">🎁 Selecciona tu nombre</option>
+</select>
+<div class="status" id="playerStatus"></div>
+<div class="wheel-area"><div class="wheel-shell"><div class="pointer"></div><div class="wheel" id="wheel"><div class="wheel-center">🎁</div></div></div></div>
+<div class="status muted" id="wheelHint">La ruleta está esperando tu turno…</div>
+<button class="green" style="width:100%" id="spinBtn">¡Girar la ruleta!</button>
+<div class="resultbox hidden" id="resultBox"><div>🎉 Tu amigo secreto es:</div><div class="result" id="resultName"></div><p class="muted">Recuerda el presupuesto es de $20.000</p></div>
+<div id="playerError" class="notice hidden"></div>
+</section>
+<footer> </footer>
+</div>
+<script>
+const socket = io();
+const $ = id => document.getElementById(id);
+let code = new URLSearchParams(location.search).get("s");
+let adminKey = new URLSearchParams(location.search).get("admin");
+let currentRoom = null, spinning = false, rotation = 0;
+const show = id => $(id).classList.remove("hidden");
+const hide = id => $(id).classList.add("hidden");
+function setError(id,msg){$(id).textContent=msg;show(id)}
+async function api(url, options={}) {
+  const r=await fetch(url,{headers:{"Content-Type":"application/json"},...options});
+  const data=await r.json(); if(!r.ok) throw new Error(data.error||"Ocurrió un error"); return data;
+}
+function updateRoom(room){
+  currentRoom=room;
+  if($("adminPanel").classList.contains("hidden")===false){
+    $("adminStatus").innerHTML=`<strong>${room.drawn.length} de ${room.names.length}</strong> personas ya realizaron su sorteo.`;
+    $("progressBar").style.width=(room.drawn.length/room.names.length*100)+"%";
+    $("adminNames").innerHTML=room.names.map(n=>`<span class="namechip ${room.drawn.includes(n)?"done":""}">${room.drawn.includes(n)?"✓ ":""}${escapeHtml(n)}</span>`).join("");
+  }
+  if(!$("playerPanel").classList.contains("hidden")){
+    $("playerStatus").innerHTML=`<strong>${room.drawn.length}/${room.names.length}</strong> sorteos realizados`;
+    $("playerName").innerHTML =
+    '<option value="">🎁 Selecciona tu nombre</option>' +
+    room.names
+    .filter(n => !room.drawn.includes(n))
+    .map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
+    .join("");
+  }
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
+$("createBtn").onclick=async()=>{
+  hide("createError");
+  const names=$("names").value.split(/\n|,/).map(x=>x.trim()).filter(Boolean);
+  try{
+    const data=await api("/api/create",{method:"POST",body:JSON.stringify({title:$("title").value,names})});
+    location.href=`/?s=${data.code}&admin=${data.adminKey}`;
+  }catch(e){setError("createError",e.message)}
+};
+$("copyBtn").onclick=async()=>{
+  const link=$("shareUrl").textContent;
+  try{await navigator.clipboard.writeText(link);$("copyBtn").textContent="¡Enlace copiado! ✓";setTimeout(()=>$("copyBtn").textContent="Copiar enlace para WhatsApp",2200)}
+  catch(e){prompt("Copia este enlace:",link)}
+};
+async function loadAdmin(){
+  try{
+    const room=await api(`/api/admin/${code}?key=${encodeURIComponent(adminKey)}`);
+    hide("adminSetup");show("adminPanel");
+    $("shareUrl").textContent=`${location.origin}/?s=${code}`;
+    updateRoom(room);
+  }catch(e){setError("createError",e.message);show("adminSetup")}
+}
+$("refreshAdmin").onclick=loadAdmin;
+$("resetBtn").onclick=async()=>{
+  if(!confirm("¿Seguro? Esto borrará todos los resultados y preparará un nuevo sorteo."))return;
+  try{await api(`/api/reset/${code}`,{method:"POST",body:JSON.stringify({key:adminKey})});await loadAdmin();alert("Sorteo reiniciado.")}
+  catch(e){alert(e.message)}
+};
+async function loadPlayer(){
+  try{
+    const room=await api(`/api/room/${code}`);
+    hide("adminSetup");show("playerPanel");$("roomTitle").textContent="🎁 "+room.title;
+    socket.emit("join",code);updateRoom(room);
+    const saved=localStorage.getItem("secret-"+code);
+    if(saved){$("playerName").value=saved; $("playerName").disabled=true; $("spinBtn").disabled=true;$("wheelHint").textContent="Este dispositivo ya realizó un sorteo."; }
+  }catch(e){show("adminSetup");setError("createError",e.message)}
+}
+$("spinBtn").onclick=async()=>{
+  if(spinning)return;
+  hide("playerError");hide("resultBox");
+  const name=$("playerName").value.trim();
+  if(!name){setError("playerError","Primero escribe tu nombre.");return}
+  if(!currentRoom.names.some(n=>n.toLocaleLowerCase("es")===name.toLocaleLowerCase("es"))){setError("playerError","Ese nombre no aparece en la lista del administrador.");return}
+  if(currentRoom.drawn.some(n=>n.toLocaleLowerCase("es")===name.toLocaleLowerCase("es"))){setError("playerError","Este nombre ya realizó su sorteo.");return}
+  spinning=true;$("spinBtn").disabled=true;$("playerName").disabled=true;$("wheelHint").textContent="¡La ruleta esta girando…!";
+  try{
+    // El servidor reserva una asignación única antes de mostrar el resultado.
+    const data=await api("/api/draw",{method:"POST",body:JSON.stringify({code,name})});
+    const slices=12, extra=360*6+Math.floor(Math.random()*360);
+    rotation+=extra; $("wheel").style.transform=`rotate(${rotation}deg)`;
+    setTimeout(()=>{
+      $("resultName").textContent=data.recipient;show("resultBox");
+      $("wheelHint").textContent="¡Sorteo realizado! Guarda tu resultado en secreto.";
+      localStorage.setItem("secret-"+code,name);
+      updateRoom(data.room);spinning=false;
+    },5100);
+  }catch(e){spinning=false;$("spinBtn").disabled=false;$("playerName").disabled=false;setError("playerError",e.message);loadPlayer()}
+};
+socket.on("updated",room=>{if(currentRoom)updateRoom(room)});
+if(code&&adminKey)loadAdmin();else if(code)loadPlayer();
+</script>
+</body></html>
