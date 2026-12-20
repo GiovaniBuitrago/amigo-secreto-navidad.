@@ -1,11 +1,17 @@
 {
   "name": "amigo-secreto-ruleta",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Sorteo de amigo secreto con ruleta y asignaciones únicas en tiempo real",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "dev": "node server.js" },
-  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "express": "^4.21.2",
     "socket.io": "^4.8.1"
