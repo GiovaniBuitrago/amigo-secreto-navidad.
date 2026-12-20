@@ -78,15 +78,18 @@ const socket = io();
 const $ = id => document.getElementById(id);
 let code = new URLSearchParams(location.search).get("s");
 let adminKey = new URLSearchParams(location.search).get("admin");
+if(code)code=code.trim().toUpperCase();
 let currentRoom = null, spinning = false, rotation = 0;
 const show = id => $(id).classList.remove("hidden");
 const hide = id => $(id).classList.add("hidden");
 function setError(id,msg){$(id).textContent=msg;show(id)}
 async function api(url, options={}) {
-  const r=await fetch(url,{headers:{"Content-Type":"application/json"},...options});
+  const r=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})},cache:"no-store"});
   const data=await r.json(); if(!r.ok) throw new Error(data.error||"Ocurrió un error"); return data;
 }
 function updateRoom(room){
+  const previousGeneration=currentRoom?.generation;
+  const selected=$("playerName").value;
   currentRoom=room;
   if($("adminPanel").classList.contains("hidden")===false){
     $("adminStatus").innerHTML=`<strong>${room.drawn.length} de ${room.names.length}</strong> personas ya realizaron su sorteo.`;
@@ -101,6 +104,19 @@ function updateRoom(room){
     .filter(n => !room.drawn.includes(n))
     .map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
     .join("");
+    if(room.names.includes(selected)&&!room.drawn.includes(selected)) $("playerName").value=selected;
+    if(!spinning){
+      const saved=localStorage.getItem("secret-"+code);
+      const savedGeneration=localStorage.getItem("generation-"+code);
+      const deviceDone=!!saved&&room.drawn.includes(saved)&&(!savedGeneration||savedGeneration===room.generation);
+      $("playerName").disabled=deviceDone;
+      $("spinBtn").disabled=deviceDone;
+      if(deviceDone) $("wheelHint").textContent="Este dispositivo ya realizó un sorteo.";
+      else if(previousGeneration&&previousGeneration!==room.generation){
+        hide("resultBox");
+        $("wheelHint").textContent="El sorteo se reinició. Selecciona tu nombre.";
+      }
+    }
   }
 }
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -120,16 +136,16 @@ $("copyBtn").onclick=async()=>{
 };
 async function loadAdmin(){
   try{
-    const room=await api(`/api/admin/${code}?key=${encodeURIComponent(adminKey)}`);
+    const room=await api(`/api/admin/${code}`,{headers:{"X-Admin-Key":adminKey}});
     hide("adminSetup");show("adminPanel");
     $("shareUrl").textContent=`${location.origin}/?s=${code}`;
-    updateRoom(room);
+    updateRoom(room);socket.emit("join",code);
   }catch(e){setError("createError",e.message);show("adminSetup")}
 }
 $("refreshAdmin").onclick=loadAdmin;
 $("resetBtn").onclick=async()=>{
   if(!confirm("¿Seguro? Esto borrará todos los resultados y preparará un nuevo sorteo."))return;
-  try{await api(`/api/reset/${code}`,{method:"POST",body:JSON.stringify({key:adminKey})});await loadAdmin();alert("Sorteo reiniciado.")}
+  try{await api(`/api/reset/${code}`,{method:"POST",body:JSON.stringify({key:adminKey,generation:currentRoom?.generation})});await loadAdmin();alert("Sorteo reiniciado.")}
   catch(e){alert(e.message)}
 };
 async function loadPlayer(){
@@ -137,8 +153,7 @@ async function loadPlayer(){
     const room=await api(`/api/room/${code}`);
     hide("adminSetup");show("playerPanel");$("roomTitle").textContent="🎁 "+room.title;
     socket.emit("join",code);updateRoom(room);
-    const saved=localStorage.getItem("secret-"+code);
-    if(saved){$("playerName").value=saved; $("playerName").disabled=true; $("spinBtn").disabled=true;$("wheelHint").textContent="Este dispositivo ya realizó un sorteo."; }
+
   }catch(e){show("adminSetup");setError("createError",e.message)}
 }
 $("spinBtn").onclick=async()=>{
@@ -151,18 +166,23 @@ $("spinBtn").onclick=async()=>{
   spinning=true;$("spinBtn").disabled=true;$("playerName").disabled=true;$("wheelHint").textContent="¡La ruleta esta girando…!";
   try{
     // El servidor reserva una asignación única antes de mostrar el resultado.
-    const data=await api("/api/draw",{method:"POST",body:JSON.stringify({code,name})});
+    const data=await api("/api/draw",{method:"POST",body:JSON.stringify({code,name,generation:currentRoom.generation})});
     const slices=12, extra=360*6+Math.floor(Math.random()*360);
     rotation+=extra; $("wheel").style.transform=`rotate(${rotation}deg)`;
     setTimeout(()=>{
+      if(currentRoom.generation!==data.room.generation){spinning=false;loadPlayer();return;}
       $("resultName").textContent=data.recipient;show("resultBox");
       $("wheelHint").textContent="¡Sorteo realizado! Guarda tu resultado en secreto.";
       localStorage.setItem("secret-"+code,name);
-      updateRoom(data.room);spinning=false;
+      localStorage.setItem("generation-"+code,data.room.generation);
+      spinning=false;
+      // Volver a consultar: otro participante pudo girar durante la animación.
+      loadPlayer();
     },5100);
   }catch(e){spinning=false;$("spinBtn").disabled=false;$("playerName").disabled=false;setError("playerError",e.message);loadPlayer()}
 };
-socket.on("updated",room=>{if(currentRoom)updateRoom(room)});
+socket.on("updated",room=>{if(currentRoom&&room.code===currentRoom.code)updateRoom(room)});
+socket.on("connect",()=>{if(code)socket.emit("join",code)});
 if(code&&adminKey)loadAdmin();else if(code)loadPlayer();
 </script>
 </body></html>
